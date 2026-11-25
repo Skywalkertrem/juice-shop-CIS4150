@@ -400,6 +400,23 @@ const assertSuccessfulWalletOrder = ({
   assert.deepEqual(res._body, { orderConfirmation: order.orderId })
 }
 
+/*
+ * | ID  | Characteristic              | Partition blocks                                                                                     |
+ * | --- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+ * | C1  | Basket lookup               | Existing basket (base); no basket; lookup rejects                                                     |
+ * | C2  | Authenticated customer      | Customer with data.email (base); no customer; customer without data                                   |
+ * | C3  | Basket products             | One product with BasketItem (base); empty array; Products undefined; null BasketItem                 |
+ * | C4  | Inventory operation         | Row exists and update succeeds (base); no row; lookup rejects; update rejects                         |
+ * | C5  | Customer price level        | Regular (base); deluxe                                                                                |
+ * | C6  | Stored-coupon discount      | 0 (base); positive and below 80; 80 or greater                                                        |
+ * | C7  | Delivery selection          | No delivery ID (base); matching method; no matching method; lookup rejects                            |
+ * | C8  | User/payment/wallet state   | User ID + non-wallet + successful increment (base); no user ID; balance above total; balance equal;  |
+ * |     |                             | balance below total; wallet missing; lookup rejects; decrement rejects; increment rejects             |
+ * | C9  | Final total sign            | Positive (base); negative                                                                             |
+ * | C10 | Order insertion             | Resolves (base); rejects                                                                              |
+ * | C11 | Basket-item cleanup         | Resolves (base); rejects                                                                              |
+ * | C12 | Christmas-special product   | Ordinary product (base); Christmas-special product                                                    |
+ */
 void describe('Input Space Partitioning (ISP): placeOrder', () => {
   afterEach(() => {
     mock.timers.reset()
@@ -677,7 +694,7 @@ void describe('Input Space Partitioning (ISP): placeOrder', () => {
     assert.deepEqual(fixture.res._body, { orderConfirmation: order.orderId })
   })
 
-  void it('[PO-13 | BCC Variant - C6]: detects a stored coupon discount of 80 percent or greater as a fault', async () => {
+  void it('[PO-13 | BCC Variant - C6]: rejects a coupon discount of 80 percent or greater', async () => {
     const fixture = createBaseOrderFixture(
       { data: { email: 'customer@example.com' } },
       { coupon: security.generateCoupon(80) }
@@ -689,8 +706,8 @@ void describe('Input Space Partitioning (ISP): placeOrder', () => {
     assert.equal(fixture.next.mock.calls.length, 0)
     assert.equal(fixture.orderInsert.mock.calls.length, 1)
     const order = fixture.orderInsert.mock.calls[0].arguments[0]
-    assert.equal(order.promotionalAmount, '16.00')
-    assert.equal(order.totalPrice, 4)
+    assert.equal(order.promotionalAmount, '0')
+    assert.equal(order.totalPrice, 20)
     assert.equal(order.bonus, 2)
     assert.equal(order.deliveryPrice, 0)
     assert.deepEqual(fixture.walletIncrement.mock.calls[0].arguments, [
@@ -868,7 +885,7 @@ void describe('Input Space Partitioning (ISP): placeOrder', () => {
     assertOrderFailedBeforePersistence(fixture, incrementError, 1)
   })
 
-  void it('[PO-25 | BCC Variant - C9]: detects a negative order total as a fault', async () => {
+  void it('[PO-25 | BCC Variant - C9]: rejects a negative order total', async () => {
     const fixture = createBaseOrderFixture(
       { data: { email: 'customer@example.com' } },
       {
@@ -994,6 +1011,13 @@ const assertCampaignOrder = (
   assert.deepEqual(fixture.res._body, { orderConfirmation: order.orderId })
 }
 
+/*
+ * | ID | Characteristic              | Partition blocks                                                                              |
+ * | -- | --------------------------- | --------------------------------------------------------------------------------------------- |
+ * | D1 | Stored-coupon discount      | Zero (base); positive and below 80; 80 or greater                                              |
+ * | D2 | Campaign coupon data        | Known code and exact date (base); known code and wrong date; unknown code; missing date; absent |
+ * | D3 | Current time vs. valid date | At or before validOn (base); after validOn                                                      |
+ */
 void describe('Input Space Partitioning (ISP): calculateApplicableDiscount', () => {
   afterEach(() => {
     mock.timers.reset()
@@ -1009,7 +1033,7 @@ void describe('Input Space Partitioning (ISP): calculateApplicableDiscount', () 
     assertCampaignOrder(fixture, '15.00', 5)
   })
 
-  void it('[CD-01 | BCC Variant - D1]: gives a stored coupon below 80 percent precedence', async () => {
+  void it('[CD-01 | BCC Variant - D1]: gives a stored coupon below 80 percent', async () => {
     const fixture = createCampaignOrderFixture({ storedDiscount: 10 })
 
     placeOrder()(fixture.req as any, fixture.res as any, fixture.next)
@@ -1018,13 +1042,13 @@ void describe('Input Space Partitioning (ISP): calculateApplicableDiscount', () 
     assertCampaignOrder(fixture, '2.00', 18)
   })
 
-  void it('[CD-02 | BCC Variant - D1]: detects a stored coupon of 80 percent or greater as a fault', async () => {
+  void it('[CD-02 | BCC Variant - D1]: rejects a stored coupon of 80 percent or greater', async () => {
     const fixture = createCampaignOrderFixture({ storedDiscount: 80 })
 
     placeOrder()(fixture.req as any, fixture.res as any, fixture.next)
     await fixture.completed
 
-    assertCampaignOrder(fixture, '16.00', 4)
+    assertCampaignOrder(fixture, '0', 20)
   })
 
   void it('[CD-03 | BCC Variant - D2]: rejects a known campaign code with the wrong date', async () => {
@@ -1069,12 +1093,12 @@ void describe('Input Space Partitioning (ISP): calculateApplicableDiscount', () 
     assertCampaignOrder(fixture, '0', 20)
   })
 
-  void it('[CD-07 | BCC Variant - D3]: detects a campaign redeemed after its valid date as a fault', async () => {
+  void it('[CD-07 | BCC Variant - D3]: rejects a campaign redeemed after its valid date', async () => {
     const fixture = createCampaignOrderFixture({ now: campaignValidOn + 1 })
 
     placeOrder()(fixture.req as any, fixture.res as any, fixture.next)
     await fixture.completed
 
-    assertCampaignOrder(fixture, '15.00', 5)
+    assertCampaignOrder(fixture, '0', 20)
   })
 })
