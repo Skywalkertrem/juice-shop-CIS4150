@@ -1,0 +1,80 @@
+%% Control-flow graph for routes/order.ts -> placeOrder()
+%% Rectangles are basic blocks; diamonds are decisions.
+%% Dotted arrows represent caught errors or asynchronous events.
+
+flowchart TD
+    P0(["Handler entry"]) --> P1["Read req.params.id<br/>Call BasketModel.findOne()"]
+    P1 --> P2{"findOne fulfilled?"}
+
+    P2 -->|"No: rejected"| P3["next(error)"]
+    P3 --> P4(["Exit"])
+
+    P2 -->|Yes| P5{"basket != null?"}
+    P5 -->|No| P6["next(Error: basket does not exist)"]
+    P6 --> P4
+
+    P5 -->|Yes| P7["Resolve customer and email<br/>Create orderId, pdfFile, PDFDocument, date, fileWriter"]
+    P7 --> P8["Register fileWriter finish listener"]
+    P8 --> P9["Write PDF header<br/>totalPrice = 0<br/>basketProducts = []<br/>totalPoints = 0"]
+
+    P9 --> P10{"Another product in<br/>basket.Products ?? []?"}
+    P10 -->|Yes| P11{"BasketItem != null?"}
+    P11 -->|No| P10
+    P11 -->|Yes| P12["solveIf(christmasSpecialChallenge)<br/>Try QuantityModel.findOne()"]
+
+    P12 --> P13{"quantityRow truthy?"}
+    P13 -->|Yes| P14["Calculate newQuantity<br/>Await QuantityModel.update()"]
+    P13 -->|No| P15{"security.isDeluxe(req)?"}
+    P14 --> P15
+
+    P12 -. "caught error" .-> P16["next(error)<br/>return"]
+    P14 -. "caught error" .-> P16
+    P16 --> P17(["Return from basket callback"])
+
+    P15 -->|Yes| P18["itemPrice = deluxePrice"]
+    P15 -->|No| P19["itemPrice = price"]
+    P18 --> P20["Calculate itemTotal and itemBonus<br/>Create and append product<br/>Write product to PDF<br/>Update totalPrice and totalPoints"]
+    P19 --> P20
+    P20 --> P10
+
+    P10 -->|No| P21["calculateApplicableDiscount() ?? 0<br/>discountAmount = '0'"]
+    P21 --> P22{"discount > 0?"}
+    P22 -->|Yes| P23["Calculate discountAmount<br/>Write discount to PDF<br/>Subtract discount from totalPrice"]
+    P22 -->|No| P24["Initialize deliveryMethod:<br/>deluxePrice = 0, price = 0, eta = 5"]
+    P23 --> P24
+
+    P24 --> P25{"deliveryMethodId provided?"}
+    P25 -->|No| P29
+    P25 -->|Yes| P26["Await DeliveryModel.findOne()"]
+    P26 --> P27{"deliveryMethodFromModel != null?"}
+    P27 -->|Yes| P28["Copy deluxePrice, price, and eta<br/>into deliveryMethod"]
+    P27 -->|No| P29
+    P28 --> P29["Select deluxe or regular deliveryAmount<br/>Add it to totalPrice<br/>Write delivery, totals, and bonus to PDF<br/>solveIf(negativeOrderChallenge)"]
+
+    P29 --> P30{"req.body.UserId truthy?"}
+    P30 -->|No| P38
+    P30 -->|Yes| P31{"orderDetails exists and<br/>paymentId === 'wallet'?"}
+
+    P31 -->|No| P36
+    P31 -->|Yes| P32["Await WalletModel.findOne()"]
+    P32 --> P33{"wallet exists and<br/>wallet.balance >= totalPrice?"}
+    P33 -->|No| P34["next(Error: insufficient wallet balance)<br/>return"]
+    P34 --> P17
+    P33 -->|Yes| P35["Await WalletModel.decrement()"]
+    P35 --> P36["Try WalletModel.increment(totalPoints)"]
+
+    P36 --> P38["Insert order into db.ordersCollection"]
+    P36 -. "caught error" .-> P37["next(error)<br/>return"]
+    P37 --> P17
+
+    P38 --> P39{"Insert promise resolved?"}
+    P39 -->|"No: rejected"| P40["next(error)"]
+    P40 --> P4
+    P39 -->|Yes| P41["doc.end()"]
+    P41 --> P42(["Main callback complete"])
+
+    P41 -. "fileWriter finish event" .-> F1["Invoke finish callback<br/>Call basket.update() without awaiting<br/>Await BasketItemModel.destroy()"]
+    F1 --> F2["res.json({ orderConfirmation: orderId })"]
+    F2 --> F3(["Request completed"])
+    F1 -. "caught error" .-> F4["next(error)"]
+    F4 --> F5(["Finish callback exit"])

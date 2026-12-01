@@ -1,0 +1,23 @@
+%% Control-flow graph for routes/order.ts -> calculateApplicableDiscount()
+%% Rectangles are basic blocks; diamonds are decisions.
+
+flowchart TD
+    D0(["Function entry"]) --> D1["discount = security.discountFromCoupon(<br/>basket.coupon ?? undefined)"]
+    D1 --> D2{"discount truthy?"}
+
+    D2 -->|Yes| D3["solveIf(forgedCouponChallenge)<br/>Predicate: (discount ?? 0) >= 80"]
+    D3 --> D4["return discount"]
+    D4 --> D5(["Function exit"])
+
+    D2 -->|No| D6{"req.body.couponData truthy?"}
+    D6 -->|No| D11["return 0"]
+    D11 --> D5
+
+    D6 -->|Yes| D7["Base64-decode couponData<br/>Split on '-'<br/>Extract couponCode and couponDate<br/>Look up campaign"]
+    D7 --> D8{"campaign exists and<br/>couponDate == campaign.validOn?"}
+
+    D8 -->|Yes| D9["solveIf(manipulateClockChallenge)<br/>Predicate: campaign.validOn < current time"]
+    D9 --> D10["return campaign.discount"]
+    D10 --> D5
+
+    D8 -->|No| D11
