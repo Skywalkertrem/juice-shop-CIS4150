@@ -407,10 +407,9 @@ const assertSuccessfulWalletOrder = ({
  * | C7  | Delivery selection          | No delivery ID (base); matching method; no matching method; lookup rejects                            |
  * | C8  | User/payment/wallet state   | User ID + non-wallet + successful increment (base); no user ID; balance above total; balance equal;  |
  * |     |                             | balance below total; wallet missing; lookup rejects; decrement rejects; increment rejects             |
- * | C9  | Final total sign            | Positive (base); negative                                                                             |
+ * | C9  | Order quantity              | Positive (base); negative                                                                             |
  * | C10 | Order insertion             | Resolves (base); rejects                                                                              |
  * | C11 | Basket-item cleanup         | Resolves (base); rejects                                                                              |
- * | C12 | Christmas-special product   | Ordinary product (base); Christmas-special product                                                    |
  */
 void describe('Input Space Partitioning (ISP): placeOrder', () => {
   afterEach(() => {
